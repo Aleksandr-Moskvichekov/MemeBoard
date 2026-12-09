@@ -1,0 +1,9 @@
+<Solution>
+  <Project Path="MemeBoard.AppHost/MemeBoard.AppHost.csproj" />
+  <Project Path="MemeBoard.ServiceDefaults/MemeBoard.ServiceDefaults.csproj" />
+  <Project Path="MemeBoard/MemeBoard.csproj" />
+  <Project Path="MemeBoard_frontend/memeboard_frontend.esproj">
+    <Build />
+    <Deploy />
+  </Project>
+</Solution>
