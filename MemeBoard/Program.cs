@@ -1,6 +1,8 @@
 using System.Data.Common;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.OpenApi;
 using MemeBoard.Data;
 using MemeBoard.Services;
 using S3Storage;
@@ -26,7 +28,60 @@ builder.AddServiceDefaults();
 
 builder.Services.AddControllers();
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
-builder.Services.AddOpenApi();
+var keycloakRealm = builder.Configuration["Keycloak:Realm"] ?? "memehub";
+var keycloakUrl = builder.Configuration["services:keycloak:http:0"] ?? "http://localhost:8080";
+var keycloakTokenUrl = new Uri(
+    $"{keycloakUrl.TrimEnd('/')}/realms/{Uri.EscapeDataString(keycloakRealm)}/protocol/openid-connect/token");
+
+builder.Services.AddOpenApi(options =>
+{
+    options.AddDocumentTransformer((document, _, _) =>
+    {
+        var components = document.Components ??= new OpenApiComponents();
+        components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
+        components.SecuritySchemes.Add("OAuth2", new OpenApiSecurityScheme
+        {
+            Type = SecuritySchemeType.OAuth2,
+            Flows = new OpenApiOAuthFlows
+            {
+                Password = new OpenApiOAuthFlow
+                {
+                    TokenUrl = keycloakTokenUrl,
+                    Scopes = new Dictionary<string, string> { ["openid"] = "OpenID" }
+                }
+            }
+        });
+        components.SecuritySchemes.Add("Bearer", new OpenApiSecurityScheme
+        {
+            Type = SecuritySchemeType.Http,
+            Scheme = "bearer",
+            BearerFormat = "JWT",
+            Description = "Введите access token Keycloak без префикса Bearer."
+        });
+
+        return Task.CompletedTask;
+    });
+
+    options.AddOperationTransformer((operation, context, _) =>
+    {
+        var endpointMetadata = context.Description.ActionDescriptor.EndpointMetadata;
+        if (endpointMetadata.OfType<IAuthorizeData>().Any()
+            && !endpointMetadata.OfType<IAllowAnonymous>().Any())
+        {
+            operation.Security ??= [];
+            operation.Security.Add(new OpenApiSecurityRequirement
+            {
+                [new OpenApiSecuritySchemeReference("OAuth2", context.Document)] = ["openid"]
+            });
+            operation.Security.Add(new OpenApiSecurityRequirement
+            {
+                [new OpenApiSecuritySchemeReference("Bearer", context.Document)] = []
+            });
+        }
+
+        return Task.CompletedTask;
+    });
+});
 
 builder.Services.AddEndpointsApiExplorer();
 
@@ -35,7 +90,7 @@ builder.AddNpgsqlDbContext<MemeBoardDbContext>("MemeBoarddb");
 builder.Services.AddSingleton<IS3Client>(_ => CreateRustFsClient(builder.Configuration));
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-    .AddKeycloakJwtBearer("keycloak", builder.Configuration["Keycloak:Realm"] ?? "memehub", options =>
+    .AddKeycloakJwtBearer("keycloak", keycloakRealm, options =>
     {
         options.Audience = builder.Configuration["Keycloak:Audience"] ?? "memeboard-api";
         options.MapInboundClaims = false;
@@ -71,7 +126,9 @@ app.MapHealthChecks("/api/v1/health");
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
-    app.MapScalarApiReference();
+    app.MapScalarApiReference(options => options
+        .AddPreferredSecuritySchemes("OAuth2")
+        .AddPasswordFlow("OAuth2", flow => flow.ClientId = "memeboard-scalar"));
 }
 
 app.UseHttpsRedirection();
