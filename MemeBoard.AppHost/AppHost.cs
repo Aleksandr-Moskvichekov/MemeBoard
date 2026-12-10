@@ -14,7 +14,7 @@ var postgres = builder.AddPostgres("postgres")
 
 var memeboardDB = postgres.AddDatabase("MemeBoarddb");
 
-var keycloak = builder.AddKeycloak("keycloak")
+var keycloak = builder.AddKeycloak("keycloak", port: 8080)
     .WithDataVolume()
     .WithRealmImport("Keycloak/realm-memehub.json");
 
