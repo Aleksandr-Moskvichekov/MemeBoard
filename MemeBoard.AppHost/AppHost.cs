@@ -24,6 +24,7 @@ var api = builder.AddDotnetProject("api", "../MemeBoard/MemeBoard.csproj")
     .WithReference(rustfs).WaitFor(rustfs)
     .WithReference(keycloak)
     .WaitFor(keycloak)
+    .WithEnvironment("Keycloak__Url", keycloak.GetEndpoint("http"))
     .WaitForCompletion(rustfsBucketInitializer);
 
 builder.AddNpmApp("frontend", "../memeboard_frontend", "dev")

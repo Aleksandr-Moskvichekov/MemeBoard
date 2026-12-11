@@ -29,7 +29,9 @@ builder.AddServiceDefaults();
 builder.Services.AddControllers();
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 var keycloakRealm = builder.Configuration["Keycloak:Realm"] ?? "memehub";
-var keycloakUrl = builder.Configuration["services:keycloak:http:0"] ?? "http://localhost:8080";
+var keycloakUrl = builder.Configuration["Keycloak:Url"]
+    ?? builder.Configuration["services:keycloak:http:0"]
+    ?? "http://localhost:8080";
 var keycloakTokenUrl = new Uri(
     $"{keycloakUrl.TrimEnd('/')}/realms/{Uri.EscapeDataString(keycloakRealm)}/protocol/openid-connect/token");
 
@@ -133,6 +135,7 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 
+app.UseCors("Frontend");
 app.UseAuthentication();
 app.UseAuthorization();
 
