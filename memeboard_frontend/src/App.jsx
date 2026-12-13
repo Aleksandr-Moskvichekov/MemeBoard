@@ -5,6 +5,7 @@ import {
   Navigate,
   Route,
   Routes,
+  useLocation,
   useNavigate,
   useParams,
 } from 'react-router-dom'
@@ -115,7 +116,7 @@ function MemeCollection({ kind, auth, keycloak }) {
     <>
       <section className="page-heading">
         <div><p className="eyebrow">MEMEBOARD COMMUNITY</p><h1>{config.title}</h1><p className="page-subtitle">{config.subtitle}</p></div>
-        {auth.authenticated && <Link className="button button-primary" to="/my-memes">＋ <span>Опубликовать мем</span></Link>}
+        {auth.authenticated && <Link className="button button-primary" to="/my-memes" state={{ openUpload: true }}>＋ <span>Опубликовать мем</span></Link>}
       </section>
       {config.requiresAuth && !auth.authenticated ? <LoginPrompt keycloak={keycloak} /> : (
         <>
@@ -133,9 +134,15 @@ function MemeCollection({ kind, auth, keycloak }) {
 
 function MyMemes({ auth, keycloak }) {
   const [page, setPage] = useState(1)
-  const [uploadOpen, setUploadOpen] = useState(false)
+  const location = useLocation()
+  const [uploadOpen, setUploadOpen] = useState(() => Boolean(location.state?.openUpload))
   const queryClient = useQueryClient()
   const navigate = useNavigate()
+  useEffect(() => {
+    if (location.state?.openUpload) {
+      navigate(location.pathname, { replace: true, state: null })
+    }
+  }, [location.pathname, location.state, navigate])
   const query = useQuery({
     queryKey: ['myMemes', page],
     queryFn: () => apiRequest(`/api/v1/me/memes?page=${page}&pageSize=${PAGE_SIZE}`, { keycloak }),
@@ -254,6 +261,7 @@ function MemeCard({ meme, auth, keycloak }) {
 
 function MemeDetails({ auth, keycloak }) {
   const { memeId } = useParams()
+  const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [comment, setComment] = useState('')
   const [replyParentId, setReplyParentId] = useState(null)
@@ -294,8 +302,8 @@ function MemeDetails({ auth, keycloak }) {
     if (!window.confirm('Удалить этот мем и его комментарии?')) return
     try {
       await apiRequest(`/api/v1/memes/${memeId}`, { method: 'DELETE', keycloak })
-      await invalidateMemeQueries(queryClient, memeId)
-      window.location.assign('/')
+      navigate('/', { replace: true })
+      void invalidateMemeQueries(queryClient, memeId)
     } catch (requestError) { setError(requestError.message) }
   }
 
@@ -331,9 +339,11 @@ function MemeDetails({ auth, keycloak }) {
 
 function CommentItem({ comment, depth, auth, keycloak, onReply, onDeleted }) {
   const [error, setError] = useState('')
+  const [repliesExpanded, setRepliesExpanded] = useState(false)
   const isAdmin = keycloak.tokenParsed?.realm_access?.roles?.includes('admin') || false
   const canDelete = auth.authenticated && (isAdmin || comment.username === keycloak.tokenParsed?.preferred_username)
   const deleted = comment.content === 'Комментарий удалён'
+  const hasReplies = comment.replies?.length > 0
 
   async function deleteComment() {
     if (!window.confirm('Удалить этот комментарий?')) return
@@ -347,9 +357,9 @@ function CommentItem({ comment, depth, auth, keycloak, onReply, onDeleted }) {
     <div className={`comment ${depth ? 'comment-reply' : ''}`}>
       <div className="comment-avatar avatar avatar-small">{(comment.username || '?').slice(0, 1).toUpperCase()}</div>
       <div className="comment-body"><div className="comment-author"><strong>{comment.username}</strong><time>{formatDate(comment.createdAt)}</time></div><p className={deleted ? 'deleted-comment' : ''}>{comment.content}</p>
-        {!deleted && <div className="comment-tools">{auth.authenticated && depth < 4 && <button onClick={() => onReply(comment.id)}>Ответить</button>}{canDelete && <button className="text-danger" onClick={deleteComment}>Удалить</button>}</div>}
+        <div className="comment-tools">{!deleted && auth.authenticated && depth < 4 && <button onClick={() => onReply(comment.id)}>Ответить</button>}{!deleted && canDelete && <button className="text-danger" onClick={deleteComment}>Удалить</button>}{hasReplies && <button type="button" aria-expanded={repliesExpanded} aria-controls={`comment-replies-${comment.id}`} onClick={() => setRepliesExpanded((expanded) => !expanded)}>{repliesExpanded ? 'Скрыть ответы' : `ЕЩЁ (${comment.replies.length})`}</button>}</div>
         {error && <p className="inline-error">{error}</p>}
-        {comment.replies?.length > 0 && <div className="comment-replies">{comment.replies.map((reply) => <CommentItem key={reply.id} comment={reply} depth={depth + 1} auth={auth} keycloak={keycloak} onReply={onReply} onDeleted={onDeleted} />)}</div>}
+        {hasReplies && repliesExpanded && <div className="comment-replies" id={`comment-replies-${comment.id}`}>{comment.replies.map((reply) => <CommentItem key={reply.id} comment={reply} depth={depth + 1} auth={auth} keycloak={keycloak} onReply={onReply} onDeleted={onDeleted} />)}</div>}
       </div>
     </div>
   )

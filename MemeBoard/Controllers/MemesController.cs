@@ -93,26 +93,35 @@ public sealed class MemesController(
     [HttpGet("{memeId:guid}/image")]
     public async Task<IActionResult> GetImage(Guid memeId, CancellationToken cancellationToken)
     {
-        var meme = await dbContext.Memes
-            .AsNoTracking()
-            .Where(item => item.Id == memeId)
-            .Select(item => new { item.ObjectKey, item.ContentType })
-            .SingleOrDefaultAsync(cancellationToken);
-
-        if (meme is null)
-        {
-            return NotFound();
-        }
-
-        var bucketName = configuration["ObjectStorage:Bucket"] ?? "memes";
         try
         {
-            var bytes = await storageClient.DownloadBytesAsync(bucketName, meme.ObjectKey);
-            return File(bytes, meme.ContentType);
+            var meme = await dbContext.Memes
+                .AsNoTracking()
+                .Where(item => item.Id == memeId)
+                .Select(item => new { item.ObjectKey, item.ContentType })
+                .SingleOrDefaultAsync(cancellationToken);
+
+            if (meme is null)
+            {
+                return NotFound();
+            }
+
+            var bucketName = configuration["ObjectStorage:Bucket"] ?? "memes";
+
+            try
+            {
+                var bytes = await storageClient.DownloadBytesAsync(bucketName, meme.ObjectKey);
+                return File(bytes, meme.ContentType);
+            }
+            catch (S3Exception exception) when (IsObjectNotFound(exception))
+            {
+                return NotFound();
+            }
         }
-        catch (S3Exception exception) when (IsObjectNotFound(exception))
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            return NotFound();
+            logger.LogInformation("Image request for meme {MemeId} was canceled.", memeId);
+            throw;
         }
     }
 
